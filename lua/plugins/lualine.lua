@@ -56,8 +56,18 @@ return {
         lualine_x = {
           diagnostics,
           diff,
-          -- everything that registered a segment in core/statusline.lua (encoding and line endings when unusual, ...)
-          require('core.statusline').component(),
+          -- Cargo switches: release profile, features, package (lang/cargo.lua)
+          {
+            function()
+              local ok, cargo = pcall(require, 'lang.cargo')
+              return ok and cargo.statusline() or ''
+            end,
+            cond = function()
+              return vim.bo.filetype == 'rust' or vim.fn.expand('%:t') == 'Cargo.toml'
+            end,
+            color = { fg = '#e5c07b' },
+          },
+          { 'encoding', cond = hide_in_width },
           { 'filetype', cond = hide_in_width },
         },
         lualine_y = { 'location' },
