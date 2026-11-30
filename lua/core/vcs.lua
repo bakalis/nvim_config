@@ -1278,4 +1278,88 @@ function M.svn_changes()
 		:find()
 end
 
+-- Search in tracked files only -------------------------------------------------------------------------------
+
+--- Telescope picker that greps as you type; command(prompt) gives the program to run in root, printing
+--- "file:line:column:text"
+local function grep_picker(title, root, command)
+	local opts = { cwd = root }
+	local conf = require("telescope.config").values
+	require("telescope.pickers")
+		.new(opts, {
+			prompt_title = title,
+			finder = require("telescope.finders").new_job(function(prompt)
+				return prompt ~= "" and command(prompt) or nil
+			end, require("telescope.make_entry").gen_from_vimgrep(opts), nil, root),
+			previewer = conf.grep_previewer(opts),
+			sorter = require("telescope.sorters").highlighter_only(opts),
+			attach_mappings = function(_, map)
+				map("i", "<C-Space>", require("telescope.actions").to_fuzzy_refine) -- as in live_grep
+				return true
+			end,
+		})
+		:find()
+end
+
+local function git_search_tracked()
+	local result = vim.system({ "git", "rev-parse", "--show-toplevel" }, { cwd = start_dir(), text = true }):wait()
+	if result.code ~= 0 then
+		vim.notify(vim.trim(result.stderr), vim.log.levels.ERROR)
+		return
+	end
+	grep_picker("Grep in files tracked by git", vim.trim(result.stdout), function(prompt)
+		local command = { "git", "-c", "core.quotepath=false", "grep", "--line-number", "--column", "--no-color", "-I", "-E" }
+		if prompt == prompt:lower() then
+			table.insert(command, "--ignore-case") -- smart case, like <leader>sg
+		end
+		return vim.list_extend(command, { "-e", prompt })
+	end)
+end
+
+--- Subversion cannot search, so ripgrep reads everything except what `svn status` calls unversioned or ignored
+local function svn_search_tracked()
+	if vim.fn.executable("rg") == 0 then
+		vim.notify("ripgrep (rg) is needed to search a Subversion working copy", vim.log.levels.ERROR)
+		return
+	end
+	local root = svn_root()
+	local status = vim.system({ "svn", "status", "--no-ignore" }, { cwd = root, text = true }):wait()
+	if status.code ~= 0 then
+		vim.notify(vim.trim(status.stderr), vim.log.levels.ERROR)
+		return
+	end
+	local excluded = {}
+	for line in vim.gsplit(status.stdout, "\r?\n") do
+		local path = line:match("^[?I]      +(.+)$")
+		if path then
+			-- gitignore syntax: anchored at the root, with its special characters escaped
+			table.insert(excluded, "/" .. (path:gsub("\\", "/"):gsub("[%[%]%*%?{}!#]", "\\%0")))
+		end
+	end
+	local ignore_file = vim.fn.tempname()
+	vim.fn.writefile(excluded, ignore_file)
+	grep_picker("Grep in files tracked by Subversion", root, function(prompt)
+		return {
+			"rg",
+			"--vimgrep",
+			"--smart-case",
+			"--hidden",
+			-- what counts is Subversion's view, not .gitignore and friends
+			"--no-ignore-vcs",
+			"--no-ignore-dot",
+			"--no-ignore-parent",
+			"--no-ignore-global",
+			"--ignore-file",
+			ignore_file,
+			"--glob",
+			"!.svn",
+			"--",
+			prompt,
+		}
+	end)
+end
+
+--- Grep the files under version control, in the git repository or Subversion working copy of the current file
+M.search_tracked = M.dispatch({ svn = svn_search_tracked }, git_search_tracked)
+
 return M

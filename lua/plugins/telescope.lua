@@ -84,6 +84,7 @@ return {
 			vcs.svn_history("repo")
 		end
 		vim.keymap.set("n", "<leader>sc", vcs.dispatch({ svn = svn_commits }, builtin.git_commits), { desc = "[S]earch [C]ommits" })
+		vim.keymap.set("n", "<leader>sv", vcs.search_tracked, { desc = "[S]earch in [V]ersioned (tracked) files" })
 		vim.keymap.set("n", "<leader>sk", builtin.keymaps, { desc = "[S]earch [K]eymaps" })
 		vim.keymap.set("n", "<leader>sf", builtin.find_files, { desc = "[S]earch [F]iles" })
 		vim.keymap.set("n", "<leader>ss", builtin.builtin, { desc = "[S]earch [S]elect Telescope" })
