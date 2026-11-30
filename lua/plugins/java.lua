@@ -8,6 +8,8 @@ return {
 			-- JAVA_HOME follows the project of the current buffer / working directory
 			require("lang.jdk").setup()
 			require("lang.spring").setup()
+			-- start jdtls when Neovim is opened in a Java project, before any Java file
+			require("lang.autostart").setup()
 			vim.api.nvim_create_user_command("MavenReload", function()
 				require("lang.maven").reload()
 			end, { desc = "Reload all Maven / Gradle projects in jdtls" })
