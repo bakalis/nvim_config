@@ -231,7 +231,9 @@ local function set_keymaps(bufnr, root)
 	end, "Rebuild Workspace")
 	map("n", "<leader>Ju", jdtls.update_projects_config, "Reload pom.xml")
 	map("n", "<leader>Jh", "<cmd>JdtUpdateHotcode<cr>", "Hot Code Replace")
-	map("n", "<leader>JR", "<cmd>JdtRestart<cr>", "Restart jdtls")
+	map("n", "<leader>JR", function()
+		require("lang.jdk").restart_server()
+	end, "Restart jdtls")
 end
 
 -- On the very first launch after installing jdtls the debug bundle doesn't register
@@ -589,6 +591,15 @@ function M.attach()
 		},
 		on_attach = function(_, buf)
 			set_keymaps(buf, root)
+			-- nvim-jdtls' own :JdtRestart still calls the deprecated vim.lsp.start_client(). Its commands are
+			-- created while attaching, so replace this one just after
+			vim.schedule(function()
+				if vim.api.nvim_buf_is_valid(buf) then
+					vim.api.nvim_buf_create_user_command(buf, "JdtRestart", function()
+						require("lang.jdk").restart_server()
+					end, { desc = "Restart jdtls" })
+				end
+			end)
 			-- jdtls lets the editor's indent options override the profile in format requests
 			vim.b[buf].java_format_on_save = format_settings ~= nil
 			if indent and indent.size then
