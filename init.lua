@@ -48,6 +48,7 @@ require("lazy").setup({
 	require("plugins.better-escape"),
 	require("plugins.autotag"),
 	require("plugins.grug-far"),
+	require("plugins.rest"),
 }, {
 	-- luarocks support bootstraps hererocks, which compiles Lua and needs a C compiler
 	rocks = { enabled = require("core.platform").has_c_compiler() },
