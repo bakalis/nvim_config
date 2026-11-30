@@ -1,5 +1,5 @@
 -- HTTP client for .http files: `:Rest run` sends the request under the cursor and shows the response in
--- a split (H / L switch between body, headers, cookies and statistics). Options go in vim.g.rest_nvim.
+-- a split (H / L switch between response, request, headers, cookies and statistics). Options go in vim.g.rest_nvim.
 -- Scripts are JavaScript, run sandboxed by lua/rest-nvim/script/javascript.lua, or unrestricted Lua
 -- when marked `# @lang=lua`.
 --
@@ -31,6 +31,9 @@ return {
 		lua_library("manoelcampos/xml2lua"),
 	},
 	config = function()
+		-- a "Request" tab in the result pane; first, before rest-nvim.request creates the pane
+		require("rest-nvim.request_pane").setup()
+
 		-- upstream bug: `:Rest last` sends the request but never shows the response, because unlike
 		-- `:Rest run` it does not run it inside an async task
 		local request = require("rest-nvim.request")
