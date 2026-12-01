@@ -103,6 +103,56 @@ local function side_names(root)
 	return nil
 end
 
+-- With no common version (both sides added the file), or an empty one, the merge view finds no conflict and applying it
+-- would empty the file and stage that. Ask for a whole side instead. True when the file is such a case.
+local function choose_whole_side(file)
+	local dir, name = vim.fs.dirname(file), vim.fs.basename(file)
+	local function run(...)
+		return vim.system({ "git", "-C", dir, "--literal-pathspecs", ... }, { text = true }):wait()
+	end
+	local stages = {}
+	for hash, stage in (run("ls-files", "-u", "--", name).stdout or ""):gmatch("%d+ (%x+) (%d)\t") do
+		stages[tonumber(stage)] = hash
+	end
+	if not (stages[2] and stages[3]) then
+		return false -- not conflicted, or deleted on one side
+	end
+	if stages[1] and vim.trim(run("cat-file", "-s", stages[1]).stdout or "") ~= "0" then
+		return false
+	end
+
+	local names = side_names(vim.fs.root(file, ".git") or dir) or { ours = "?", theirs = "?" }
+	local choice = vim.fn.confirm(
+		("%s has no common version to merge from, which the merge view cannot show.\nOurs: %s\nTheirs: %s\nKeep which?"):format(
+			name,
+			names.ours,
+			names.theirs
+		),
+		"&Ours\n&Theirs\n&Cancel",
+		0
+	)
+	local side = ({ "--ours", "--theirs" })[choice]
+	if side then
+		local result = run("checkout", side, "--", name)
+		if result.code == 0 then
+			result = run("add", "--", name)
+		end
+		vim.cmd("checktime")
+		if result.code ~= 0 then
+			vim.notify("git failed: " .. vim.trim(result.stderr or ""), vim.log.levels.ERROR)
+		else
+			vim.notify(name .. " resolved with " .. side:sub(3) .. " and staged")
+		end
+	end
+	return true
+end
+
+local function open_merge(file)
+	if not choose_whole_side(file) then
+		vim.cmd("CodeDiff merge " .. vim.fn.fnameescape(file))
+	end
+end
+
 -- codediff's accept actions only work with the cursor in the left or right pane. These do the same
 -- from the Result pane, so you can stay there: the block under the cursor gets replaced by
 -- yours (left), theirs (right), both, or the base. They also work on a block resolved earlier.
@@ -226,7 +276,7 @@ local function merge_apply()
 	vim.api.nvim_buf_call(session.result_bufnr, function()
 		vim.cmd("silent write")
 	end)
-	-- Subversion: copy the result to the real file and `svn resolve` it, instead of `git add`
+	-- Subversion conflicts and stash conflicts take the result back themselves, instead of `git add`
 	local svn = vcs.svn_finish_conflict(file, unresolved == 0)
 	if unresolved == 0 and not svn then
 		local root = vim.fs.root(file, ".git") or vim.fn.getcwd()
@@ -238,7 +288,7 @@ local function merge_apply()
 	local name = vim.fn.fnamemodify(file, ":t")
 	require("codediff.ui.lifecycle").close(tabpage)
 	vim.notify(
-		unresolved == 0 and (name .. (svn and " resolved (svn resolve)" or " resolved and staged"))
+		unresolved == 0 and (name .. (svn == "stash" and " merged" or svn and " resolved (svn resolve)" or " resolved and staged"))
 			or (name .. " saved with unresolved conflicts")
 	)
 end
@@ -386,11 +436,11 @@ return {
 					if #files == 0 then
 						vim.notify("No merge conflicts", vim.log.levels.INFO)
 					elseif #files == 1 then
-						vim.cmd("CodeDiff merge " .. vim.fn.fnameescape(platform.join(root, files[1])))
+						open_merge(platform.join(root, files[1]))
 					else
 						vim.ui.select(files, { prompt = "Files with merge conflicts" }, function(file)
 							if file then
-								vim.cmd("CodeDiff merge " .. vim.fn.fnameescape(platform.join(root, file)))
+								open_merge(platform.join(root, file))
 							end
 						end)
 					end
@@ -461,6 +511,10 @@ return {
 					end,
 				}, function()
 					merge_root = vim.fs.root(0, ".git") or vim.fn.getcwd()
+					local file = vim.api.nvim_buf_get_name(0)
+					if file ~= "" and choose_whole_side(file) then
+						return
+					end
 					vim.cmd("CodeDiff merge %")
 				end),
 				desc = "Merge: Resolve Current File",

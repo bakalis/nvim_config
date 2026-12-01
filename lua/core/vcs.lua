@@ -953,7 +953,9 @@ end
 -- conflicted file: SVN's three leftovers (`svn info` names them) become the index stages 1, 2 and 3. When the result is
 -- applied it is copied back to the real file and `svn resolve` marks the conflict as resolved.
 -- ---------------------------------------------------------------------------------------------------------------------
-local svn_conflicts = {} -- [temporary file] = { file = real file, ours = label, theirs = label, dir = temporary repo }
+-- [temporary file] = { file = real file, ours = label, theirs = label, dir = temporary repo }
+-- Stash conflicts (core/svn_stash.lua) have finish and discard functions instead of a file.
+local svn_conflicts = {}
 
 local function read_file(path)
 	local handle = io.open(path, "rb")
@@ -989,6 +991,43 @@ local function forget_svn_conflict(session)
 	end, 1000)
 end
 
+--- Opens the three-pane merge view on three versions of one file, in a throwaway git repository. options:
+--- name, base, mine, theirs (contents), marked (the file with conflict markers), ours_label, theirs_label, and
+--- session fields for svn_finish_conflict: either file (an SVN conflict) or finish(path, resolved) and discard().
+function M.open_three_way(options)
+	local name = options.name
+	local temporary = vim.fn.tempname()
+	vim.fn.mkdir(temporary, "p")
+	-- git reports the real path (macOS: /var is a link to /private/var), codediff needs both to start the same way
+	temporary = vim.uv.fs_realpath(temporary) or temporary
+	local function git(args, stdin)
+		return vim.system(vim.list_extend({ "git", "-C", temporary }, args), { text = true, stdin = stdin }):wait()
+	end
+	git({ "init", "-q", "." })
+	local stages = {}
+	for stage, content in ipairs({ options.base, options.mine, options.theirs }) do
+		local hash = vim.trim(git({ "hash-object", "-w", "--stdin" }, content).stdout)
+		table.insert(stages, string.format("100644 %s %d\t%s\n", hash, stage, name))
+	end
+	git({ "update-index", "--index-info" }, table.concat(stages))
+	local temporary_file = vim.fs.joinpath(temporary, name)
+	local handle = assert(io.open(temporary_file, "wb"))
+	handle:write(options.marked)
+	handle:close()
+
+	local session = {
+		file = options.file,
+		finish = options.finish,
+		discard = options.discard,
+		dir = temporary,
+		ours = options.ours_label,
+		theirs = options.theirs_label,
+	}
+	svn_conflicts[temporary_file] = session
+	svn_conflicts[vim.uv.fs_realpath(temporary_file) or temporary_file] = session -- /var -> /private/var on macOS
+	vim.cmd("CodeDiff merge " .. vim.fn.fnameescape(temporary_file))
+end
+
 --- Opens the three-pane merge view for a conflicted file of a Subversion working copy.
 function M.svn_open_conflict(file)
 	local dir, name = vim.fs.dirname(file), vim.fs.basename(file)
@@ -1004,41 +1043,52 @@ function M.svn_open_conflict(file)
 		return
 	end
 
-	local temporary = vim.fn.tempname()
-	vim.fn.mkdir(temporary, "p")
-	-- git reports the real path (macOS: /var is a link to /private/var), codediff needs both to start the same way
-	temporary = vim.uv.fs_realpath(temporary) or temporary
-	local function git(args, stdin)
-		return vim.system(vim.list_extend({ "git", "-C", temporary }, args), { text = true, stdin = stdin }):wait()
-	end
-	git({ "init", "-q", "." })
-	local stages = {}
-	for stage, leftover in ipairs({ base, mine, theirs }) do
+	local contents = {}
+	for _, leftover in ipairs({ base, mine, theirs }) do
 		local content = read_file(vim.fs.joinpath(dir, leftover))
 		if not content then
 			vim.notify("Cannot read " .. leftover, vim.log.levels.ERROR)
 			return
 		end
-		local hash = vim.trim(git({ "hash-object", "-w", "--stdin" }, content).stdout)
-		table.insert(stages, string.format("100644 %s %d\t%s\n", hash, stage, name))
+		table.insert(contents, content)
 	end
-	git({ "update-index", "--index-info" }, table.concat(stages))
-	local temporary_file = vim.fs.joinpath(temporary, name)
-	vim.fn.writefile(vim.fn.readfile(file, "b"), temporary_file, "b") -- the file with the conflict markers
+
+	-- With an empty common version the merge view finds no conflict and applying it would empty the file, so choose a
+	-- whole side instead. Cancel leaves the conflict as it is, to edit the markers by hand.
+	if contents[1] == "" then
+		local choice = vim.fn.confirm(
+			name .. " was empty before both sides changed it, which the merge view cannot show. Keep which?",
+			"Keep &mine\nTake &incoming\n&Cancel",
+			0
+		)
+		local accept = ({ "mine-full", "theirs-full" })[choice]
+		if not accept then
+			return
+		end
+		local result = vim.system({ "svn", "resolve", "--accept", accept, "--", name }, { cwd = dir, text = true }):wait()
+		vim.cmd("checktime")
+		if result.code ~= 0 then
+			vim.notify("svn resolve failed: " .. vim.trim(result.stderr or ""), vim.log.levels.ERROR)
+			return
+		end
+		vim.notify(name .. " resolved (svn resolve --accept " .. accept .. ")")
+		return
+	end
 
 	local function item(output, label)
 		return vim.trim(output.stdout or "") ~= "" and vim.trim(output.stdout) or label
 	end
 	local here = vim.system({ "svn", "info", "--show-item", "relative-url" }, { cwd = dir, text = true }):wait()
-	local session = {
+	M.open_three_way({
+		name = name,
+		base = contents[1],
+		mine = contents[2],
+		theirs = contents[3],
+		marked = read_file(file), -- the file with the conflict markers
 		file = file,
-		dir = temporary,
-		ours = "working copy " .. item(here, ""),
-		theirs = "incoming " .. (theirs:match("r(%d+)$") and ("r" .. theirs:match("r(%d+)$")) or ""),
-	}
-	svn_conflicts[temporary_file] = session
-	svn_conflicts[vim.uv.fs_realpath(temporary_file) or temporary_file] = session -- /var -> /private/var on macOS
-	vim.cmd("CodeDiff merge " .. vim.fn.fnameescape(temporary_file))
+		ours_label = "working copy " .. item(here, ""),
+		theirs_label = "incoming " .. (theirs:match("r(%d+)$") and ("r" .. theirs:match("r(%d+)$")) or ""),
+	})
 end
 
 --- Labels for the two sides when the file is the result of an SVN conflict view, nil otherwise.
@@ -1048,11 +1098,17 @@ function M.svn_conflict_names(temporary_file)
 end
 
 --- Called when the merge view applies its result. For an SVN conflict: copies the result into the real file and, when
---- nothing is left unresolved, runs `svn resolve`. Returns true when the file was an SVN conflict.
+--- nothing is left unresolved, runs `svn resolve`. Returns what was done ("svn resolve" or "stash"), or false when the
+--- file is not from here (a git merge).
 function M.svn_finish_conflict(temporary_file, resolved)
 	local session = svn_conflicts[temporary_file]
 	if not session then
 		return false
+	end
+	if session.finish then
+		session.finish(temporary_file, resolved)
+		forget_svn_conflict(session)
+		return "stash"
 	end
 	vim.fn.writefile(vim.fn.readfile(temporary_file, "b"), session.file, "b")
 	if resolved then
@@ -1066,7 +1122,7 @@ function M.svn_finish_conflict(temporary_file, resolved)
 	end
 	vim.cmd("checktime")
 	forget_svn_conflict(session)
-	return true
+	return "svn resolve"
 end
 
 --- The merge view was closed without applying: drop the throwaway repository, opening the file again builds a new one.
@@ -1074,6 +1130,9 @@ function M.svn_discard_conflict(temporary_file)
 	local session = svn_conflicts[temporary_file]
 	if session then
 		forget_svn_conflict(session)
+		if session.discard then
+			session.discard()
+		end
 	end
 end
 

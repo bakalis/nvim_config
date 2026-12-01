@@ -64,7 +64,19 @@ return {
 			end
 		end, vim.tbl_extend("force", opts, { desc = "Merge a branch into the working copy (svn)" }))
 
-		-- Diff of the current file: Git gets the delta float, a Subversion working copy the same float with the diff against BASE
+		-- Stash-like keys (Subversion only, see core/svn_stash.lua). Three keys long, so that stashing is not hit by accident
+		map("n", "<leader>gzs", function()
+			if vcs.require_svn() then
+				require("core.svn_stash").push()
+			end
+		end, vim.tbl_extend("force", opts, { desc = "Stash local changes (svn)" }))
+		map("n", "<leader>gzl", function()
+			if vcs.require_svn() then
+				require("core.svn_stash").list()
+			end
+		end, vim.tbl_extend("force", opts, { desc = "List, apply or drop stashes (svn)" }))
+
+		-- Diff of the current file: Git gets the delta float,a Subversion working copy the same float with the diff against BASE
 		map("n", "<leader>gd", function()
 			if vcs.kind() == "svn" then
 				vcs.svn_file_diff()
