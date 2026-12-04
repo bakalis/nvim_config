@@ -10,7 +10,8 @@ return {
         mode = 'buffers', -- set to "tabs" to only show tabpages instead
         themable = true, -- allows highlight groups to be overriden i.e. sets highlights as default
         numbers = 'none', -- | "ordinal" | "buffer_id" | "both" | function({ ordinal, id, lower, raise }): string,
-        close_command = 'Bdelete! %d', -- can be a string | function, see "Mouse actions"
+        close_command = function(buf) require('core.buffers').close(buf, true) end, -- see "Mouse actions"
+        right_mouse_command = function(buf) require('core.buffers').close(buf, true) end,
         buffer_close_icon = '✗',
         close_icon = '✗',
         path_components = 1, -- Show only the file name without the directory

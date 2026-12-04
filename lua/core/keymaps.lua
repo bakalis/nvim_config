@@ -27,15 +27,7 @@ local function confirm_force(msg)
 	return vim.fn.confirm(msg, "&Yes\n&No", 2) == 1
 end
 
-local function goto_alternate_buffer(current)
-	for _, buf in ipairs(listed_buffers()) do
-		if buf ~= current then
-			vim.api.nvim_set_current_buf(buf)
-			return true
-		end
-	end
-	return false
-end
+local buffers = require("core.buffers")
 
 local function delete_buffer(buf)
 	local modified = is_modified(buf)
@@ -46,10 +38,7 @@ local function delete_buffer(buf)
 		end
 	end
 
-	-- Switch first if possible
-	goto_alternate_buffer(buf)
-
-	vim.api.nvim_buf_delete(buf, { force = modified })
+	buffers.close(buf, modified)
 end
 
 -- ---------------------------------------------------------------------
@@ -112,7 +101,9 @@ vim.keymap.set("n", "<Tab>", ":bnext<CR>", opts)
 -- mapping above. It needs a terminal that reports Ctrl-I apart from Tab (iTerm2: "Report keys using CSI u").
 vim.keymap.set("n", "<C-i>", "<C-i>", { noremap = true, silent = true, desc = "Jump forward" })
 vim.keymap.set("n", "<S-Tab>", ":bprevious<CR>", opts)
-vim.keymap.set("n", "<leader>x", ":bdelete!<CR>", opts) -- close buffer
+vim.keymap.set("n", "<leader>x", function()
+	buffers.close(0, true)
+end, opts) -- close buffer
 vim.keymap.set("n", "<leader>b", "<cmd> enew <CR>", opts) -- new buffer
 
 -- Window management
