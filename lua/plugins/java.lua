@@ -8,6 +8,8 @@ return {
 			-- JAVA_HOME follows the project of the current buffer / working directory
 			require("lang.jdk").setup()
 			require("lang.spring").setup()
+			-- decompiled classes link back to their dependency in pom.xml (<leader>Ja)
+			require("lang.dependency").setup()
 			-- start jdtls when Neovim is opened in a Java project, before any Java file
 			require("lang.autostart").setup()
 			vim.api.nvim_create_user_command("MavenReload", function()
@@ -35,6 +37,13 @@ return {
 					require("lang.spring").select()
 				end,
 				desc = "Java: Spring profiles",
+			},
+			{
+				"<leader>JL",
+				function()
+					require("lang.libraries").open()
+				end,
+				desc = "Java: External Libraries",
 			},
 			{
 				"<leader>Jp",
