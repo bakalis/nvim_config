@@ -30,7 +30,8 @@ local function describe(req)
 		local text = body.data
 		if body.__TYPE == "external" then
 			-- `<@` sends the file as it is, without reading it here
-			text = body.data.content or ("<@ " .. body.data.path)
+			-- multipart bodies carry a readable version (rest-nvim/multipart.lua)
+			text = body.data.preview or body.data.content or ("<@ " .. body.data.path)
 		end
 		table.insert(lines, "")
 		vim.list_extend(lines, vim.split(tostring(text or ""), "\r?\n"))

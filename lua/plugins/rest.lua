@@ -34,6 +34,9 @@ return {
 		-- a "Request" tab in the result pane; first, before rest-nvim.request creates the pane
 		require("rest-nvim.request_pane").setup()
 
+		-- rest.nvim cannot send multipart/form-data (file uploads) itself
+		require("rest-nvim.multipart").setup()
+
 		-- upstream bug: `:Rest last` sends the request but never shows the response, because unlike
 		-- `:Rest run` it does not run it inside an async task
 		local request = require("rest-nvim.request")

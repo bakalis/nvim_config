@@ -3,6 +3,7 @@ require("core.keymaps") -- Load general keymaps
 require("core.terminal").setup() -- Floating, numbered terminals
 require("core.diff_highlights") -- IntelliJ style diff colors
 require("core.snippets") -- Custom code snippets
+require("core.postman").setup() -- :PostmanImport, Postman exports to .http and .env files
 
 require("core.platform").setup_dependency_check() -- Adds :DepsCheck to report missing external tools
 
