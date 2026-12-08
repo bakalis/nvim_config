@@ -83,7 +83,8 @@ return {
 				map("<leader>rl", "Rest last", "[R]est run [L]ast request")
 				map("<leader>ro", "Rest open", "[R]est [O]pen result pane")
 				map("<leader>rc", "Rest curl yank", "[R]est copy as [C]url")
-				map("<leader>re", "Rest env select", "[R]est select [E]nv file")
+				map("<leader>re", "lua require('rest-nvim.env_picker').select()", "[R]est select [E]nv file")
+				map("<leader>th", "lua require('rest-nvim.values').toggle()", "[T]oggle variable values ([H]ints)")
 			end,
 		})
 
