@@ -72,6 +72,8 @@ end
 
 --- Add the enabled default arguments to every command that runs tests, also typed ones
 function M.setup()
+	local history = require("lang.maven_history")
+	history.setup()
 	local console = require("maven.utils.console")
 	if console.skip_tests_wrapped then
 		return
@@ -79,7 +81,10 @@ function M.setup()
 	console.skip_tests_wrapped = true
 	local execute = console.execute_command
 	console.execute_command = function(command, args, show_output, callback, cwd)
-		args = require("lang.spring").maven_arguments(args, cwd) -- spring-boot:run gets the chosen profiles
+		if show_output then
+			history.record(args) -- as typed, before profiles and skip flags are added
+		end
+		args =require("lang.spring").maven_arguments(args, cwd) -- spring-boot:run gets the chosen profiles
 		local runs_tests = false
 		for _, argument in ipairs(args) do
 			runs_tests = runs_tests or test_phases[argument] == true
