@@ -43,6 +43,22 @@ function M.record(args)
 	vim.fn.writefile({ vim.json.encode(history) }, file())
 end
 
+--- Forget one command of the current working directory
+function M.remove(command)
+	local history = read()
+	history[vim.fn.getcwd()] = vim.tbl_filter(function(item)
+		return item ~= command
+	end, history[vim.fn.getcwd()] or {})
+	vim.fn.writefile({ vim.json.encode(history) }, file())
+end
+
+--- Forget all commands of the current working directory
+function M.clear()
+	local history = read()
+	history[vim.fn.getcwd()] = nil
+	vim.fn.writefile({ vim.json.encode(history) }, file())
+end
+
 --- Adds the history to the panel (patches maven.nvim's view once)
 function M.setup()
 	local View = require("maven.ui.execution_view")
@@ -105,6 +121,34 @@ function M.setup()
 				vim.cmd("startinsert!")
 			end)
 		end, { buffer = buf, nowait = true })
+
+		-- redraw the list with the history as it is now
+		local function refresh()
+			self:_on_input_change(self._history_query or "")
+		end
+
+		-- dd forgets the history entry under the cursor
+		vim.keymap.set("n", "dd", function()
+			local node = self._options_tree:get_node()
+			if not (node and node.history) then
+				vim.notify("Not a history entry", vim.log.levels.INFO, { title = "Maven" })
+				return
+			end
+			M.remove(node.name)
+			refresh()
+		end, { buffer = buf, nowait = true, desc = "Delete from maven history" })
+
+		-- D clears the whole history of this project
+		vim.keymap.set("n", "D", function()
+			if #commands() == 0 then
+				vim.notify("The history is empty", vim.log.levels.INFO, { title = "Maven" })
+				return
+			end
+			if vim.fn.confirm("Clear the maven history of this project?", "&Yes\n&No", 2) == 1 then
+				M.clear()
+				refresh()
+			end
+		end, { buffer = buf, nowait = true, desc = "Clear maven history" })
 	end
 end
 
