@@ -38,12 +38,18 @@ return {
 			-- Open terminal in the floating window running Delta diff
 			vim.fn.termopen("git -c core.pager=delta diff HEAD -- " .. vim.fn.fnameescape(file), {
 				on_exit = function()
-					-- keep buffer open, you close manually
+					-- keep buffer open, you close manually. Leave terminal mode so motions scroll the diff
+					-- instead of any key closing the "[Process exited]" buffer
+					vim.schedule(function()
+						if vim.api.nvim_get_current_buf() == bufnr then
+							vim.cmd("stopinsert")
+						end
+					end)
 				end,
 			})
 
-			-- Enter terminal mode
-			vim.cmd("startinsert")
+			-- Stay in normal mode: j/k, <C-d>, / and the other motions work on the diff
+			vim.cmd("stopinsert")
 
 			-- Map 'q' to close the floating window cleanly
 			vim.api.nvim_buf_set_keymap(bufnr, "t", "q", "<C-\\><C-n>:bd!<CR>", { noremap = true, silent = true })

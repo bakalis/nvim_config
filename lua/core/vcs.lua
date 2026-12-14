@@ -111,8 +111,19 @@ local function float_command(command, cwd, on_close)
 		style = "minimal",
 		border = "rounded",
 	})
-	vim.fn.jobstart(command, { term = true, cwd = cwd })
-	vim.cmd("startinsert")
+	vim.fn.jobstart(command, {
+		term = true,
+		cwd = cwd,
+		on_exit = function()
+			-- leave terminal mode, so motions scroll the diff instead of any key closing the finished terminal
+			vim.schedule(function()
+				if vim.api.nvim_get_current_buf() == buf then
+					vim.cmd("stopinsert")
+				end
+			end)
+		end,
+	})
+	vim.cmd("stopinsert") -- normal mode from the start: j/k, <C-d>, / work on the diff
 	if on_close then
 		vim.api.nvim_create_autocmd("BufWipeout", {
 			buffer = buf,
