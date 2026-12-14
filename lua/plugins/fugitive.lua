@@ -9,6 +9,60 @@ return {
 		-- Git status (like mini lazygit inside Vim)
 		map("n", "<leader>gs", vcs.git_only("Git"), vim.tbl_extend("force", opts, { desc = "Git Status" }))
 
+		-- Side by side diff of the current file against the index (gitsigns' diffthis), tidied up afterwards: closing
+		-- either side ends the diff, and the buffer with the old text never stays behind in a window of its own.
+		-- q in the old text closes it.
+		local function git_split_diff()
+			local file_win = vim.api.nvim_get_current_win()
+			local file_buf = vim.api.nvim_get_current_buf()
+			local group = vim.api.nvim_create_augroup("GitSplitDiff", { clear = true })
+			vim.api.nvim_create_autocmd("BufWinEnter", {
+				group = group,
+				pattern = "gitsigns://*",
+				once = true,
+				callback = function(event)
+					local diff_buf = event.buf
+					local diff_win = vim.fn.win_findbuf(diff_buf)[1]
+					if not diff_win then
+						return
+					end
+					vim.keymap.set("n", "q", function()
+						pcall(vim.api.nvim_win_close, diff_win, true)
+					end, { buffer = diff_buf, silent = true, desc = "Close the split diff" })
+					for _, closing in ipairs({ file_win, diff_win }) do
+						vim.api.nvim_create_autocmd("WinClosed", {
+							group = group,
+							pattern = tostring(closing),
+							once = true,
+							callback = function()
+								vim.api.nvim_clear_autocmds({ group = group })
+								vim.schedule(function()
+									if closing == file_win and vim.api.nvim_win_is_valid(diff_win) then
+										-- the file side went first: the old text must not stay as the only window
+										if vim.api.nvim_buf_is_valid(file_buf) then
+											vim.api.nvim_win_set_buf(diff_win, file_buf)
+										end
+										vim.api.nvim_win_call(diff_win, function()
+											vim.cmd("diffoff")
+										end)
+									elseif vim.api.nvim_win_is_valid(file_win) then
+										vim.api.nvim_win_call(file_win, function()
+											vim.cmd("diffoff")
+										end)
+									end
+								end)
+							end,
+						})
+					end
+				end,
+			})
+			-- gives up when gitsigns never opens the split (not tracked, no changes)
+			vim.defer_fn(function()
+				pcall(vim.api.nvim_clear_autocmds, { group = group, event = "BufWinEnter" })
+			end, 3000)
+			require("gitsigns").diffthis()
+		end
+
 		-- Floating Delta diff preview of the current file (Git)
 		local function git_file_diff()
 			local file = vim.fn.expand("%:p")
@@ -96,7 +150,7 @@ return {
 			if vcs.kind() == "svn" then
 				vcs.svn_split_diff()
 			elseif vcs.require_git() then
-				require("gitsigns").diffthis()
+				git_split_diff()
 			end
 		end, { desc = "Split diff current file (git: against the index, svn: against BASE)" })
 

@@ -182,10 +182,14 @@ end
 --- (read only), the file on the right, so it can be edited while looking at the changes. `old` is what `svn cat`
 --- gets besides the file ({ "-r", "BASE" }, or a full url@rev as `url`). q in the left window closes the tab.
 local function split_diff_tab(path, label, old_lines, on_close)
+	local existed = vim.fn.bufexists(path) == 1 -- already open before the diff: leave it alone afterwards
 	vim.cmd.tabedit(vim.fn.fnameescape(path))
 	local right = vim.api.nvim_get_current_win()
+	local file_buf = vim.api.nvim_get_current_buf()
 	local filetype = vim.bo.filetype
+	local tab = vim.api.nvim_get_current_tabpage()
 	vim.cmd("leftabove vertical new")
+	local left = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_get_current_buf()
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, old_lines)
 	vim.bo[buf].buftype = "nofile"
@@ -199,6 +203,53 @@ local function split_diff_tab(path, label, old_lines, on_close)
 	vim.cmd("diffthis")
 	vim.cmd("normal! gg]c") -- first change
 	vim.keymap.set("n", "q", "<Cmd>tabclose<CR>", { buffer = buf, silent = true, desc = "Close the split diff" })
+	-- Closing or deleting the file ends the diff: the old text must not stay behind as the only thing in the tab
+	local function end_diff()
+		vim.schedule(function()
+			if vim.api.nvim_tabpage_is_valid(tab) and vim.api.nvim_win_is_valid(left) then
+				if #vim.api.nvim_list_tabpages() > 1 then
+					vim.cmd("tabclose " .. vim.api.nvim_tabpage_get_number(tab))
+				else
+					pcall(vim.api.nvim_win_close, left, true)
+				end
+			end
+		end)
+	end
+	vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, { buffer = file_buf, once = true, callback = end_diff })
+	vim.api.nvim_create_autocmd("WinClosed", { pattern = tostring(right), once = true, callback = end_diff })
+	-- the old text closed by itself (:q): the file stays, without the diff mode
+	vim.api.nvim_create_autocmd("WinClosed", {
+		pattern = tostring(left),
+		once = true,
+		callback = function()
+			vim.schedule(function()
+				if vim.api.nvim_win_is_valid(right) then
+					vim.api.nvim_win_call(right, function()
+						vim.cmd("diffoff")
+					end)
+				end
+			end)
+		end,
+	})
+	if not existed then
+		-- the file was only opened for the diff: when the diff goes, its buffer goes too (unless it has unsaved
+		-- changes or is shown somewhere else)
+		vim.api.nvim_create_autocmd("BufWipeout", {
+			buffer = buf,
+			once = true,
+			callback = function()
+				vim.schedule(function()
+					if
+						vim.api.nvim_buf_is_valid(file_buf)
+						and not vim.bo[file_buf].modified
+						and #vim.fn.win_findbuf(file_buf) == 0
+					then
+						pcall(vim.api.nvim_buf_delete, file_buf, {})
+					end
+				end)
+			end,
+		})
+	end
 	if on_close then
 		vim.api.nvim_create_autocmd("BufWipeout", {
 			buffer = buf,
