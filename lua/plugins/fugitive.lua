@@ -91,6 +91,15 @@ return {
 			end
 		end, { desc = "Diff current file (git: delta, svn: against BASE, in a float)" })
 
+		-- Side by side diff of the current file: svn against BASE in a tab of its own, git with gitsigns' diff split
+		map("n", "<leader>gD", function()
+			if vcs.kind() == "svn" then
+				vcs.svn_split_diff()
+			elseif vcs.require_git() then
+				require("gitsigns").diffthis()
+			end
+		end, { desc = "Split diff current file (git: against the index, svn: against BASE)" })
+
 		-- Merge conflict resolution lives in lua/plugins/merge.lua (<leader>gm, <leader>gM)
 
 		-- Blame of the current file: fugitive's for git, a revision/author column for a Subversion working copy

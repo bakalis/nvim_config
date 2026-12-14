@@ -137,6 +137,7 @@ local function float_command(command, cwd, on_close)
 		vim.cmd("stopinsert")
 		vim.cmd("bd!")
 	end, { buffer = buf, silent = true, desc = "Close the diff" })
+	return buf
 end
 
 local function through_delta()
@@ -177,6 +178,65 @@ local function resume_picker()
 	require("telescope.builtin").resume()
 end
 
+--- Side by side diff of a working copy file against an older version, in a tab of its own: the old text on the left
+--- (read only), the file on the right, so it can be edited while looking at the changes. `old` is what `svn cat`
+--- gets besides the file ({ "-r", "BASE" }, or a full url@rev as `url`). q in the left window closes the tab.
+local function split_diff_tab(path, label, old_lines, on_close)
+	vim.cmd.tabedit(vim.fn.fnameescape(path))
+	local right = vim.api.nvim_get_current_win()
+	local filetype = vim.bo.filetype
+	vim.cmd("leftabove vertical new")
+	local buf = vim.api.nvim_get_current_buf()
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, old_lines)
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "wipe"
+	vim.bo[buf].swapfile = false
+	vim.bo[buf].filetype = filetype
+	vim.bo[buf].modifiable = false
+	pcall(vim.api.nvim_buf_set_name, buf, label .. ": " .. vim.fs.basename(path))
+	vim.cmd("diffthis")
+	vim.api.nvim_set_current_win(right)
+	vim.cmd("diffthis")
+	vim.cmd("normal! gg]c") -- first change
+	vim.keymap.set("n", "q", "<Cmd>tabclose<CR>", { buffer = buf, silent = true, desc = "Close the split diff" })
+	if on_close then
+		vim.api.nvim_create_autocmd("BufWipeout", {
+			buffer = buf,
+			once = true,
+			callback = function()
+				vim.schedule(on_close)
+			end,
+		})
+	end
+end
+
+--- Reads a version of a file with `svn cat`. `target` is a file url (url@rev) or a path of the working copy, `args`
+--- extra arguments such as { "-r", "BASE" }. Returns the lines, or nil after telling why not.
+local function svn_cat_lines(target, args, cwd)
+	local command = vim.list_extend({ "svn", "cat" }, args)
+	vim.list_extend(command, { "--", target })
+	local result = vim.system(command, { cwd = cwd, text = true }):wait()
+	if result.code ~= 0 then
+		vim.notify("svn cat failed: " .. vim.trim(result.stderr or ""), vim.log.levels.WARN)
+		return nil
+	end
+	local text = result.stdout:gsub("\r\n", "\n"):gsub("\n$", "")
+	return text == "" and {} or vim.split(text, "\n", { plain = true })
+end
+
+--- Split diff of a file against its BASE revision (the state of the last update). Default: the current buffer's file.
+function M.svn_split_diff(path, on_close)
+	path = path or vim.api.nvim_buf_get_name(0)
+	if path == "" then
+		vim.notify("This buffer has no file", vim.log.levels.WARN)
+		return
+	end
+	local old = svn_cat_lines(vim.fs.basename(path), { "-r", "BASE" }, vim.fs.dirname(path))
+	if old then
+		split_diff_tab(path, "BASE", old, on_close)
+	end
+end
+
 --- The diff of the current file against BASE in a floating window, rendered by delta like the git one (<leader>gd).
 function M.svn_file_diff(on_close)
 	local file = vim.api.nvim_buf_get_name(0)
@@ -185,11 +245,22 @@ function M.svn_file_diff(on_close)
 		return
 	end
 	-- relative to the file, so the header shows only its name
-	float_command(
+	local switching = false -- closing the float to open the split must not bring the picker back yet
+	local float = float_command(
 		"svn diff -- " .. vim.fn.shellescape(vim.fs.basename(file)) .. through_delta(),
 		vim.fs.dirname(file),
-		on_close
+		on_close and function()
+			if not switching then
+				on_close()
+			end
+		end
 	)
+	-- s: the same diff side by side instead
+	vim.keymap.set("n", "s", function()
+		switching = true
+		vim.cmd("bd!")
+		M.svn_split_diff(file, on_close)
+	end, { buffer = float, silent = true, desc = "Open as a split diff" })
 end
 
 --- Shows `text` in a small centered float, q closes it.
@@ -465,6 +536,28 @@ local function svn_compare_files(wc_root, target)
 						if entry then
 							local escaped = vim.tbl_map(vim.fn.shellescape, diff_command(entry.value.file))
 							float_command(table.concat(escaped, " ") .. through_delta(), wc_root, resume_picker)
+						end
+					end)
+					-- <C-d>: side by side, the file of the branch or revision on the left
+					map({ "i", "n" }, "<C-d>", function()
+						local entry = action_state.get_selected_entry()
+						if not entry then
+							return
+						end
+						local base, revision = target.url:match("^(.*)@(%d+)$")
+						local url = (base or target.url) .. "/" .. entry.value.file .. (revision and "@" .. revision or "")
+						local old = {}
+						if entry.value.flag ~= "A" then -- an added file has no old version
+							old = svn_cat_lines(url, {}, wc_root)
+						end
+						if old then
+							actions.close(prompt_bufnr)
+							local path = vim.fs.joinpath(wc_root, entry.value.file)
+							if vim.uv.fs_stat(path) then
+								split_diff_tab(path, target.label, old, resume_picker)
+							else
+								vim.notify(entry.value.file .. " is not in your working copy", vim.log.levels.WARN)
+							end
 						end
 					end)
 					return true
@@ -1328,6 +1421,19 @@ function M.svn_changes()
 			attach_mappings = function(prompt_bufnr, map)
 				file_jumps(prompt_bufnr, map, function(change)
 					return change.path
+				end)
+				-- <C-d>: side by side diff against BASE instead of the delta float
+				map({ "i", "n" }, "<C-d>", function()
+					local entry = action_state.get_selected_entry()
+					if not entry then
+						return
+					end
+					if not vim.tbl_contains({ "M", "MM", "C", "R", "RM" }, entry.value.flags) then
+						vim.notify("Only changed files have a BASE version to compare with", vim.log.levels.INFO)
+						return
+					end
+					actions.close(prompt_bufnr)
+					M.svn_split_diff(entry.value.path, resume_picker)
 				end)
 				actions.select_default:replace(function()
 					local entry = action_state.get_selected_entry()
