@@ -3,6 +3,7 @@ require("core.keymaps") -- Load general keymaps
 require("core.terminal").setup() -- Floating, numbered terminals
 require("core.diff_highlights") -- IntelliJ style diff colors
 require("core.snippets") -- Custom code snippets
+require("core.whitespace").setup() -- <leader>tw: color all whitespace
 require("core.svn_signs").setup() -- gitsigns-like change signs and hunk keys in Subversion working copies
 require("core.postman").setup() -- :PostmanImport, Postman exports to .http and .env files
 
