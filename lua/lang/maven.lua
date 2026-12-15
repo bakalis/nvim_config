@@ -150,4 +150,42 @@ function M.reload()
 	end
 end
 
+--- Opens Maven's settings.xml: the user's (~/.m2/settings.xml, where servers, mirrors and profiles live), or with
+--- `global` the one of the Maven installation (conf/settings.xml, found through `mvn -v`).
+--- A missing user file is offered to be created from a minimal template.
+function M.open_settings(global)
+	local path
+	if global then
+		local result = vim.system({ vim.fn.has("win32") == 1 and "mvn.cmd" or "mvn", "-v" }, { text = true }):wait()
+		local home = (result.stdout or ""):match("Maven home:%s*([^\r\n]+)")
+		if not home then
+			vim.notify("Could not find the Maven installation (mvn -v failed)", vim.log.levels.WARN, { title = "Maven" })
+			return
+		end
+		path = vim.fs.joinpath(vim.trim(home), "conf", "settings.xml")
+	else
+		path = vim.fs.joinpath(require("core.platform").home(), ".m2", "settings.xml")
+		if not vim.uv.fs_stat(path) then
+			if vim.fn.confirm(path .. " does not exist. Create it?", "&Yes\n&No", 1) ~= 1 then
+				return
+			end
+			vim.fn.mkdir(vim.fs.dirname(path), "p")
+			vim.fn.writefile({
+				'<?xml version="1.0" encoding="UTF-8"?>',
+				'<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"',
+				'          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+				'          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">',
+				"  <servers>",
+				"  </servers>",
+				"  <mirrors>",
+				"  </mirrors>",
+				"  <profiles>",
+				"  </profiles>",
+				"</settings>",
+			}, path)
+		end
+	end
+	vim.cmd.edit(vim.fn.fnameescape(path))
+end
+
 return M

@@ -142,6 +142,20 @@ return {
 				end,
 				desc = "Maven: New Project",
 			},
+			{
+				"<leader>Mc",
+				function()
+					require("lang.maven").open_settings()
+				end,
+				desc = "Maven: Open user settings.xml (~/.m2)",
+			},
+			{
+				"<leader>MC",
+				function()
+					require("lang.maven").open_settings(true)
+				end,
+				desc = "Maven: Open global settings.xml (installation)",
+			},
 		},
 	},
 }
