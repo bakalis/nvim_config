@@ -77,6 +77,17 @@ return {
             end,
             color = { fg = '#e5c07b' },
           },
+          -- tests run with the pom's surefire configuration or neotest-java's own options (lang/surefire.lua)
+          {
+            function()
+              local ok, surefire = pcall(require, 'lang.surefire')
+              return ok and surefire.statusline() or ''
+            end,
+            cond = function()
+              return vim.bo.filetype == 'java'
+            end,
+            color = { fg = '#61afef' },
+          },
           -- chosen Spring profiles (lang/spring.lua)
           {
             function()

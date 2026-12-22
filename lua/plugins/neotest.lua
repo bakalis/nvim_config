@@ -14,16 +14,17 @@ return {
 		config = function()
 			local neotest = require("neotest")
 			local client_provider = require("lang.java").neotest_client_provider()
+			require("lang.surefire").patch_command_builder() -- must come before adapt_junit_commands: it sees the final command
 			require("lang.java").adapt_junit_commands() -- older JDKs and long classpaths (Windows command line limit)
 
 			neotest.setup({
 				adapters = {
-					require("neotest-java")({}, {
+					require("lang.surefire").apply(require("neotest-java")({}, {
 						binaries = require("lang.java").neotest_binaries(),
 						client_provider = client_provider,
 						-- its own compiler also remembers the first jdtls client
 						lsp_compiler = require("neotest-java.core.spec_builder.compiler.lsp_compiler")({ client_provider = client_provider }),
-					}),
+					})), -- runs with the surefire configuration of the pom.xml, see lang/surefire.lua
 
 					require("neotest-python")({
 						runner = "pytest",
@@ -91,6 +92,10 @@ return {
 			vim.keymap.set("n", "<leader>tO", function()
 				neotest.output.open({ enter = true, short = true })
 			end, { desc = "Test: Output (float)" })
+
+			vim.keymap.set("n", "<leader>tP", function()
+				require("lang.surefire").toggle()
+			end, { desc = "Test: Toggle pom.xml surefire config / own options" })
 
 			vim.keymap.set("n", "<leader>tS", function()
 				neotest.run.stop()
