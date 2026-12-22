@@ -15,6 +15,17 @@ return {
 			vim.g.rustaceanvim = function()
 				return require("lang.rust").config()
 			end
+			-- Cargo switches (release profile, features, package) as a segment of the statusline (core/statusline.lua)
+			require("core.statusline").register("cargo", {
+				order = 40,
+				cond = function()
+					return vim.bo.filetype == "rust" or vim.fn.expand("%:t") == "Cargo.toml"
+				end,
+				text = function()
+					local ok, cargo = pcall(require, "lang.cargo")
+					return ok and cargo.statusline() or nil
+				end,
+			})
 		end,
 		keys = {
 			{ "<leader>Cb", cargo("build"), desc = "Cargo: Build" },
