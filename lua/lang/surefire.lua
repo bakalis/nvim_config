@@ -33,8 +33,9 @@ function M.toggle()
 	vim.cmd("redrawstatus")
 end
 
+--- Only the unusual state is shown: the pom's configuration is the default
 function M.statusline()
-	return M.enabled and "pom tests" or "own test opts"
+	return M.enabled and "" or "own test opts"
 end
 
 --- Splits an argLine into arguments (quotes group words)

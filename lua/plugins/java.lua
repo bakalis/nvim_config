@@ -7,6 +7,8 @@ return {
 		init = function()
 			-- JAVA_HOME follows the project of the current buffer / working directory
 			require("lang.jdk").setup()
+			-- JDK, skip tests, Spring profiles and test mode as segments of the statusline (core/statusline.lua)
+			require("lang.statusline").setup()
 			require("lang.spring").setup()
 			-- decompiled classes link back to their dependency in pom.xml (<leader>Ja)
 			require("lang.dependency").setup()
